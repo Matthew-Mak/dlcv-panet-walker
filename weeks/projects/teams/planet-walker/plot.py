@@ -136,6 +136,61 @@ def fig_friction(sets):
     plt.close(fig)
 
 
+PLANETS = {9.81: "Earth", 3.71: "Mars", 1.62: "Moon", 1.35: "Titan", 0.62: "Pluto"}
+DEFAULT_GAIT = {"step_time": 0.65, "step_length": 0.14, "double_support": 0.2}
+
+
+def condition(r):
+    """Readable name of the condition a row was run under."""
+    parts = []
+    for k, v in DEFAULT_GAIT.items():
+        if float(r[k]) != v:
+            parts.append(f"{k}={float(r[k]):g}")
+    parts.append("controller told gravity" if r["gait"] == "informed" else "controller assumes 9.81")
+    parts.append(f"foot friction {float(r.get('foot_friction') or 0.6):g}")
+    return ", ".join(parts)
+
+
+def best_by_planet(sources):
+    """For each planet, the condition (10-seed runs only) with the most seeds walked."""
+    rows_out = []
+    for g, body in PLANETS.items():
+        cands = {}
+        for fname, rows in sources:
+            for r in rows:
+                if r["gravity"] != g:
+                    continue
+                key = (r["gait"], condition(r), fname)
+                c = cands.setdefault(key, {"walked": 0, "runs": 0, "seeds": []})
+                c["walked"] += r["walked"]
+                c["runs"] += 1
+                if r["walked"]:
+                    c["seeds"].append(r["seed"])
+        default_k = next(v for (gait, cond, f), v in cands.items()
+                         if gait == "default" and f == "results.csv")
+        ranked = sorted(cands.items(), key=lambda kv: -kv[1]["walked"] / kv[1]["runs"])
+        (gait, cond, fname), best = ranked[0]
+        tied = [f"{g_} ({c_})" for (g_, c_, f_), v in ranked[1:]
+                if v["walked"] / v["runs"] == best["walked"] / best["runs"]]
+        rows_out.append({
+            "body": body, "gravity": g, "best_gait": gait, "best_condition": cond,
+            "walked": best["walked"], "runs": best["runs"],
+            "walk_rate": round(best["walked"] / best["runs"], 2),
+            "seeds_walked": " ".join(best["seeds"]) or "-",
+            "default_gait_walked": f"{default_k['walked']}/{default_k['runs']}",
+            "also_tied": "; ".join(tied) or "-", "source": fname,
+        })
+    out = HERE / "best_by_planet.csv"
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows_out[0]))
+        w.writeheader()
+        w.writerows(rows_out)
+    print(f"\n{out.name}  (best of the 10-seed conditions per planet)")
+    for r in rows_out:
+        print(f"  {r['body']:>6} {r['gravity']:>5}: {r['walked']}/{r['runs']}  {r['best_gait']:>9}  {r['best_condition']}"
+              f"   [default {r['default_gait_walked']}]" + (f"  tied: {r['also_tied']}" if r["also_tied"] != "-" else ""))
+
+
 def main() -> int:
     FIG.mkdir(exist_ok=True)
     results = load("results.csv")
@@ -148,6 +203,8 @@ def main() -> int:
             sets.append((mu, load(p.name)))
     if len(sets) > 1:
         fig_friction(sorted(sets, key=lambda s: s[0]))
+    best_by_planet([("results.csv", results)] +
+                   [(f"diagnosis_foot_friction_{mu}.csv", rows) for mu, rows in sets if mu != 0.6])
     print(f"\nfigures written to {FIG}")
     return 0
 
