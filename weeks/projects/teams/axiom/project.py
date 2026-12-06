@@ -1,13 +1,13 @@
 """Walking on other planets: at what gravity does the G1's open-loop walker fall, and which gait parameter fixes it?
 
 Usage:
-    uv run weeks/projects/teams/planet-walker/project.py
-    uv run weeks/projects/teams/planet-walker/project.py --no-viewer
-    uv run weeks/projects/teams/planet-walker/project.py --gaits default step_time --gravities 9.81 3.71 1.62 --seeds 0 1 2
-    uv run weeks/projects/teams/planet-walker/project.py --set step_time=1.2 --gravities 3.71 --seeds 0
-    uv run weeks/projects/teams/planet-walker/project.py --replay-only --replay-gait default --replay-gravity 1.62
+    uv run weeks/projects/teams/axiom/project.py
+    uv run weeks/projects/teams/axiom/project.py --no-viewer
+    uv run weeks/projects/teams/axiom/project.py --gaits default step_time --gravities 9.81 3.71 1.62 --seeds 0 1 2
+    uv run weeks/projects/teams/axiom/project.py --set step_time=1.2 --gravities 3.71 --seeds 0
+    uv run weeks/projects/teams/axiom/project.py --replay-only --replay-gait default --replay-gravity 1.62
 
-SOC4180 term project, team planet-walker (catalogue P2, restricted to gravity).
+SOC4180 term project, team Axiom (catalogue P2, restricted to gravity).
 Based on weeks/projects/templates/project_template.py; the walking loop is taken
 from weeks/04-walking/walk.py.
 
@@ -17,7 +17,7 @@ The extra condition "informed" keeps the default gait but lets the controller
 plan with the real gravity; it is the diagnosis run, not the fix being checked.
 
 Final run (10 seeds, default + step_time + informed, 16 gravities, about 6-7 min):
-    uv run weeks/projects/teams/planet-walker/project.py --no-viewer
+    uv run weeks/projects/teams/axiom/project.py --no-viewer
 
 Baseline (week 4, re-measured 2026-12-06): Earth walks 0.989 m in 8.80 s,
 Moon (1.62) falls at 5.31 s.

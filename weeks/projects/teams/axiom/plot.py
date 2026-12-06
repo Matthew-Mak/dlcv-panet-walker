@@ -1,6 +1,6 @@
 """Figures and summary numbers for the report, read only from the CSV files in this folder.
 
-    uv run weeks/projects/teams/planet-walker/plot.py
+    uv run weeks/projects/teams/axiom/plot.py
 
 Writes figures/walked_vs_gravity.png and figures/friction_diagnosis.png, and prints the
 numbers each figure shows, so every value in the report can be traced to a CSV row.

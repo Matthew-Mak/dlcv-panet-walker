@@ -10,7 +10,7 @@ on the floor with less force, so they slip.
 Expectation written before the run: if slip causes the remaining falls, `informed` walks
 in clearly more than its 67/150 runs below Earth gravity.
 
-    uv run weeks/projects/teams/planet-walker/project.py --gaits default informed --friction 2.0 --no-viewer --out weeks/projects/teams/planet-walker/diagnosis_friction.csv
+    uv run weeks/projects/teams/axiom/project.py --gaits default informed --friction 2.0 --no-viewer --out weeks/projects/teams/axiom/diagnosis_friction.csv
 
 Result: every walked/fell outcome was the same as in `results.csv` (320 of 320), and all 91
 runs that walked were identical to the millimetre. The reason is in the model, not the
@@ -39,8 +39,8 @@ Expectations written before these runs:
 
 Commands:
 
-    uv run weeks/projects/teams/planet-walker/project.py --gaits default informed --foot-friction 1.2 --no-viewer --out weeks/projects/teams/planet-walker/diagnosis_foot_friction_1.2.csv
-    uv run weeks/projects/teams/planet-walker/project.py --gaits default informed --foot-friction 0.3 --no-viewer --out weeks/projects/teams/planet-walker/diagnosis_foot_friction_0.3.csv
+    uv run weeks/projects/teams/axiom/project.py --gaits default informed --foot-friction 1.2 --no-viewer --out weeks/projects/teams/axiom/diagnosis_foot_friction_1.2.csv
+    uv run weeks/projects/teams/axiom/project.py --gaits default informed --foot-friction 0.3 --no-viewer --out weeks/projects/teams/axiom/diagnosis_foot_friction_0.3.csv
 
 ## Result of attempt 2 (numbers printed by `plot.py`)
 
