@@ -90,7 +90,9 @@ FINAL_SEEDS = list(range(10))
 INIT_NOISE_RAD = 0.01  # std of joint-angle noise on the starting pose (seed > 0)
 FALL_Z = 0.50          # pelvis height below which the robot counts as fallen
 HOLD_S = 2.0           # time to stay standing after the last step
-FRICTION = 1.0         # floor friction (0.2 would be ice)
+FRICTION = 1.0         # floor friction. Note: the foot spheres have contact priority 1 and
+                       # friction 0.6, so MuJoCo uses THEIR friction for foot-floor contacts and
+                       # this value only matters for other body parts. Use --foot-friction instead.
 
 PLANETS = {  # surface gravity in m/s^2
     "Earth": 9.81, "Venus": 8.87, "Mars": 3.71, "Mercury": 3.70, "Moon": 1.62,
@@ -118,12 +120,15 @@ def body_name(g: float) -> str:
 
 
 def run_once(gait: str, gravity: float, seed: int, *, params: GaitParams | None = None,
-             friction: float = FRICTION, record: bool = False):
+             friction: float = FRICTION, foot_friction: float | None = None, record: bool = False):
     """Walk the planned steps at the given gravity, then hold the last pose for HOLD_S seconds."""
     params = params or GAITS[gait]
     model = soc4180.load_g1()
     model.opt.gravity[:] = [0.0, 0.0, -gravity]   # world gravity only; the controller still assumes 9.81
     model.geom_friction[0, 0] = friction          # geom 0 is the floor
+    foot_geoms = np.nonzero(model.geom_priority > 0)[0]   # the 8 foot spheres (4 per foot)
+    if foot_friction is not None:
+        model.geom_friction[foot_geoms, 0] = foot_friction
     controller = WalkingController(model, params)
     plan_g = gravity if gait in INFORMED else 9.81
     if gait in INFORMED:  # replace the controller's pendulum with one that uses the real gravity
@@ -161,13 +166,14 @@ def run_once(gait: str, gravity: float, seed: int, *, params: GaitParams | None 
         "pelvis_z_end_m": round(float(data.qpos[2]), 3), "pelvis_z_min_m": round(min_z, 3),
         "step_time": params.step_time, "step_length": params.step_length,
         "double_support": params.double_support, "plan_gravity": plan_g, "friction": friction,
+        "foot_friction": round(float(model.geom_friction[foot_geoms[0], 0]), 3),
     }
     return (row, frames, model, data) if record else row
 
 
 def _run_job(job):
-    gait, g, seed, params, friction = job
-    return run_once(gait, g, seed, params=params, friction=friction)
+    gait, g, seed, params, friction, foot_friction = job
+    return run_once(gait, g, seed, params=params, friction=friction, foot_friction=foot_friction)
 
 
 def lowest_walking_gravity(rows, gait, seed):
@@ -196,8 +202,9 @@ def apply_overrides(pairs):
     globals()["YOURS"] = "custom"
 
 
-def replay(gait, gravity, seed, friction):
-    row, frames, model, data = run_once(gait, gravity, seed, friction=friction, record=True)
+def replay(gait, gravity, seed, friction, foot_friction=None):
+    row, frames, model, data = run_once(gait, gravity, seed, friction=friction,
+                                        foot_friction=foot_friction, record=True)
     print(f"\nreplaying {gait} at g = {gravity:g} ({body_name(gravity) or 'custom'}), seed {seed}: "
           f"{'walked' if row['walked'] else 'FELL'}, ends at x = {row['x_end_m']:+.3f} m (close the window to stop)")
     deadline = time.time() + float(os.environ.get("SOC4180_AUTOCLOSE") or 1e12)
@@ -218,7 +225,8 @@ def main(argv=None) -> int:
     ap.add_argument("--gaits", nargs="+", default=None, help=f"default: {TWIN}, YOURS and {DIAGNOSIS}")
     ap.add_argument("--gravities", type=float, nargs="+", default=DEFAULT_GRAVITIES)
     ap.add_argument("--seeds", type=int, nargs="+", default=FINAL_SEEDS)
-    ap.add_argument("--friction", type=float, default=FRICTION)
+    ap.add_argument("--friction", type=float, default=FRICTION, help="floor friction (does not reach the feet)")
+    ap.add_argument("--foot-friction", type=float, default=None, help="friction of the foot spheres (model: 0.6)")
     ap.add_argument("--set", nargs="+", metavar="FIELD=VALUE", help="try a one-field change of the twin")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--out", default=str(HERE / "results.csv"))
@@ -232,7 +240,7 @@ def main(argv=None) -> int:
     apply_overrides(args.set)
 
     if args.replay_only:
-        replay(args.replay_gait or YOURS, args.replay_gravity, args.replay_seed, args.friction)
+        replay(args.replay_gait or YOURS, args.replay_gravity, args.replay_seed, args.friction, args.foot_friction)
         return 0
 
     gaits = args.gaits or list(dict.fromkeys([TWIN, YOURS, DIAGNOSIS]))  # dedupe if --set made YOURS custom
@@ -251,7 +259,7 @@ def main(argv=None) -> int:
         print(f"GAIT       {n:>15}: {what}")
     print()
 
-    jobs = [(n, g, s, GAITS[n], args.friction) for n in gaits for g in gravities for s in args.seeds]
+    jobs = [(n, g, s, GAITS[n], args.friction, args.foot_friction) for n in gaits for g in gravities for s in args.seeds]
     t0 = time.time()
     if args.jobs > 1 and len(jobs) > 1:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
@@ -294,7 +302,7 @@ def main(argv=None) -> int:
 
     if args.no_viewer or soc4180.is_colab():
         return 0
-    replay(args.replay_gait or YOURS, args.replay_gravity, args.replay_seed, args.friction)
+    replay(args.replay_gait or YOURS, args.replay_gravity, args.replay_seed, args.friction, args.foot_friction)
     return 0
 
 
