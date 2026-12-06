@@ -13,6 +13,11 @@ from weeks/04-walking/walk.py.
 
 Twin: the default gait. Every other gait changes exactly one GaitParams field;
 robot, floor, gravity, seed, number of steps and the fall rule stay the same.
+The extra condition "informed" keeps the default gait but lets the controller
+plan with the real gravity; it is the diagnosis run, not the fix being checked.
+
+Final run (10 seeds, default + step_time + informed, 16 gravities, about 6-7 min):
+    uv run weeks/projects/teams/planet-walker/project.py --no-viewer
 
 Baseline (week 4, re-measured 2026-12-06): Earth walks 0.989 m in 8.80 s,
 Moon (1.62) falls at 5.31 s.
@@ -43,7 +48,7 @@ import mujoco
 import numpy as np
 
 import soc4180
-from soc4180 import GaitParams, WalkingController
+from soc4180 import LIPM, GaitParams, WalkingController
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -62,8 +67,8 @@ PREDICTION = ("2.11 m/s^2 is the lowest gravity at which the default gait still 
               "pendulum whose natural speed scales with sqrt(g/h), so slowing the steps "
               "by about sqrt(9.81/3.71) ≈ 1.6x puts the gait back in sync with Mars gravity.")
 
-# Check rule (to be frozen at check-in 2): PASS if YOURS walks the whole run at
-# CHECK_GRAVITY in every seed where the twin falls, and the twin falls in at least one seed.
+# Check rule (frozen at check-in 2, before the final runs): PASS if YOURS walks the whole
+# run at CHECK_GRAVITY in every seed where the twin falls, and the twin falls in at least one seed.
 CHECK_GRAVITY = 3.71  # Mars
 
 
@@ -74,9 +79,13 @@ GAITS = {
     "step_time":      dataclasses.replace(DEFAULT, step_time=1.06),       # 0.65 * sqrt(9.81 / 3.71)
     "step_length":    dataclasses.replace(DEFAULT, step_length=0.08),     # default 0.14
     "double_support": dataclasses.replace(DEFAULT, double_support=0.35),  # default 0.20
+    "informed":       DEFAULT,  # same gait, but the controller plans with the real gravity
 }
+INFORMED = {"informed"}  # gaits whose one change is the controller's gravity, not a GaitParams field
 TWIN = "default"
 YOURS = "step_time"
+DIAGNOSIS = "informed"  # extra condition in the final run: tests why YOURS does or does not work
+FINAL_SEEDS = list(range(10))
 
 INIT_NOISE_RAD = 0.01  # std of joint-angle noise on the starting pose (seed > 0)
 FALL_Z = 0.50          # pelvis height below which the robot counts as fallen
@@ -96,7 +105,10 @@ def changed_fields(a: GaitParams, b: GaitParams) -> list[str]:
 
 
 for _name, _gait in GAITS.items():
-    if _name != TWIN and len(changed_fields(_gait, GAITS[TWIN])) != 1:
+    if _name in INFORMED:
+        if changed_fields(_gait, GAITS[TWIN]):
+            raise SystemExit(f"gait {_name!r} already changes the planner gravity; its GaitParams must equal the twin's")
+    elif _name != TWIN and len(changed_fields(_gait, GAITS[TWIN])) != 1:
         raise SystemExit(f"gait {_name!r} differs from the twin in {changed_fields(_gait, GAITS[TWIN])}: "
                          "it must change exactly one field")
 
@@ -113,6 +125,10 @@ def run_once(gait: str, gravity: float, seed: int, *, params: GaitParams | None 
     model.opt.gravity[:] = [0.0, 0.0, -gravity]   # world gravity only; the controller still assumes 9.81
     model.geom_friction[0, 0] = friction          # geom 0 is the floor
     controller = WalkingController(model, params)
+    plan_g = gravity if gait in INFORMED else 9.81
+    if gait in INFORMED:  # replace the controller's pendulum with one that uses the real gravity
+        controller.lipm = LIPM(params.com_height, gravity=gravity)
+        controller._segments = controller._build_segments()
     data = controller.initial_data()
     if seed > 0:
         rng = np.random.default_rng(seed)
@@ -144,7 +160,7 @@ def run_once(gait: str, gravity: float, seed: int, *, params: GaitParams | None 
         "x_end_m": round(float(data.qpos[0]), 3),
         "pelvis_z_end_m": round(float(data.qpos[2]), 3), "pelvis_z_min_m": round(min_z, 3),
         "step_time": params.step_time, "step_length": params.step_length,
-        "double_support": params.double_support, "friction": friction,
+        "double_support": params.double_support, "plan_gravity": plan_g, "friction": friction,
     }
     return (row, frames, model, data) if record else row
 
@@ -199,9 +215,9 @@ def replay(gait, gravity, seed, friction):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--gaits", nargs="+", default=None, help=f"default: {TWIN} and YOURS")
+    ap.add_argument("--gaits", nargs="+", default=None, help=f"default: {TWIN}, YOURS and {DIAGNOSIS}")
     ap.add_argument("--gravities", type=float, nargs="+", default=DEFAULT_GRAVITIES)
-    ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    ap.add_argument("--seeds", type=int, nargs="+", default=FINAL_SEEDS)
     ap.add_argument("--friction", type=float, default=FRICTION)
     ap.add_argument("--set", nargs="+", metavar="FIELD=VALUE", help="try a one-field change of the twin")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -219,7 +235,7 @@ def main(argv=None) -> int:
         replay(args.replay_gait or YOURS, args.replay_gravity, args.replay_seed, args.friction)
         return 0
 
-    gaits = args.gaits or [TWIN, YOURS]
+    gaits = args.gaits or list(dict.fromkeys([TWIN, YOURS, DIAGNOSIS]))  # dedupe if --set made YOURS custom
     for g in gaits:
         if g not in GAITS:
             raise SystemExit(f"unknown gait {g!r}; choose from {list(GAITS)}")
@@ -230,7 +246,9 @@ def main(argv=None) -> int:
         print("WARNING    the prediction is not written and dated yet: this sweep is exploration only.")
     for n in gaits:
         diff = ", ".join(f"{k}={getattr(GAITS[n], k)}" for k in changed_fields(GAITS[n], GAITS[TWIN]))
-        print(f"GAIT       {n:>15}: {'the twin (course default)' if n == TWIN else 'twin with ' + diff}")
+        what = ("the twin (course default)" if n == TWIN else
+                "twin, but the controller plans with the real gravity" if n in INFORMED else "twin with " + diff)
+        print(f"GAIT       {n:>15}: {what}")
     print()
 
     jobs = [(n, g, s, GAITS[n], args.friction) for n in gaits for g in gravities for s in args.seeds]
